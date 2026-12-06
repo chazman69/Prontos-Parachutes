@@ -3,6 +3,24 @@ AnimSrcGraphFile {
   AnimSrcGraphSheet Main {
    Nodes {
     AnimSrcNodeBlend MasterControl {
+     EditorPos -7.3 -74
+     BlendWeight "VehicleClutch"
+     Child0 "ChuteKickRBlend"
+     Child1 "ChuteLeanGRP"
+     Optimization "Always eval both"
+    }
+    AnimSrcNodeGroupSelect ChuteLeanGRP {
+     EditorPos -1.3 -74
+     Child "ChuteLeanAnim"
+     Group "Vehicle"
+     Column "Driver"
+    }
+    AnimSrcNodeSource ChuteLeanAnim {
+     EditorPos 1.7 -74
+     Source "Vehicle.LeanBack"
+     Looptype Loop
+    }
+    AnimSrcNodeBlend ChuteKickRBlend {
      EditorPos -4.3 -70
      BlendWeight "CrankY"
      Child0 "ChuteKickLBlend"
