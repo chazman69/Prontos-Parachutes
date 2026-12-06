@@ -74,6 +74,7 @@ AnimSetTemplateSource {
     "JumpOut"
     "JumpOutL"
     "JumpOutR"
+    "Kick"
     "SpineBrakeHard"
     "SpineBrakeSoft"
     "SwitchIn"

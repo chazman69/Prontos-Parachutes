@@ -2,6 +2,23 @@ AnimSrcGraphFile {
  Sheets {
   AnimSrcGraphSheet Main {
    Nodes {
+    AnimSrcNodeBlend MasterControl {
+     EditorPos -4.3 -70
+     BlendWeight "CrankX"
+     Child0 "HangControl"
+     Child1 "ChuteKickGRP"
+    }
+    AnimSrcNodeGroupSelect ChuteKickGRP {
+     EditorPos -1.3 -70
+     Child "ChuteKickAnim"
+     Group "Vehicle"
+     Column "Driver"
+    }
+    AnimSrcNodeSource ChuteKickAnim {
+     EditorPos 1.7 -70
+     Source "Vehicle.Kick"
+     Looptype Loop
+    }
     AnimSrcNodeBlend AnimNodeBlend {
      EditorPos 41.5 -30.8
      BlendWeight "1.0"
@@ -1773,7 +1790,7 @@ AnimSrcGraphFile {
       }
      }
     }
-    AnimSrcNodeQueue MasterControl {
+    AnimSrcNodeQueue HangControl {
      EditorPos -4.3 -66.1
      Child "DoorFR_Q"
      QueueItems {

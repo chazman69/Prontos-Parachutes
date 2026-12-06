@@ -89,6 +89,11 @@ AnimSrcGraph {
    AnimSrcGCTVarInt VehicleDoorType {
     MaxValue 298754968
    }
+   AnimSrcGCTVarFloat CrankX {
+    DefaultValue 0
+    MinValue 0
+    MaxValue 1
+   }
   }
   Commands {
    AnimSrcGCTCmd CMD_Vehicle_SwitchSeat {
