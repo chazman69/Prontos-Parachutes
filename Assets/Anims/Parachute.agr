@@ -94,6 +94,11 @@ AnimSrcGraph {
     MinValue 0
     MaxValue 1
    }
+   AnimSrcGCTVarFloat CrankY {
+    DefaultValue 0
+    MinValue 0
+    MaxValue 1
+   }
   }
   Commands {
    AnimSrcGCTCmd CMD_Vehicle_SwitchSeat {
