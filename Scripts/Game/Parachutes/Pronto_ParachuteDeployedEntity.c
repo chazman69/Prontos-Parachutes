@@ -71,6 +71,9 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 
 	[Attribute("15.0", UIWidgets.Slider, "Flare Max Deceleration", "0 100 0.5", category : "Landing")] protected float m_MaxFlareDeceleration;
 
+	// FIREFORCE: the parachute landing fall (Pronto_LandingFall). The get-out waits this long on the ground while the roll plays; 0 = no roll.
+	[Attribute("1.3", UIWidgets.Slider, "Landing roll: hold the get-out this long (s), 0 = off", "0 3 0.1", category : "Landing")] protected float m_fLandingHoldS;
+
 	// === Performance ===
 	[Attribute("30.0", UIWidgets.Slider, "Network sync interval (hz)", "1 60 1", category : "Performance")] protected float m_NetworkSyncHz;
 
@@ -133,6 +136,9 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 
 	protected bool m_bHasLanded;
 	protected bool m_bIsDestroyed;
+
+	protected ref Pronto_LandingFall m_Plf;   //!< every machine: the landing fall of whoever is seated
+	protected bool m_bPlfHolding;             //!< server: the get-out is waiting for the roll
 
 	// Input listener guard
 	protected bool m_bControlsEnabled;
@@ -335,6 +341,8 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 
 		if (!m_RplComponent)
 			return;
+
+		LandingFallFrame();
 
 		if (m_bHasLanded)
 			return;
@@ -1014,6 +1022,79 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)] void RpcAsk_ServerExitRequest(float velocityAtExit)
+	{
+		if (!m_Compartment || m_bPlfHolding)
+			return;
+
+		IEntity occupant = m_Compartment.GetOccupant();
+		if (!occupant)
+			return;
+
+		// FIREFORCE: he rolls first (Pronto_LandingFall); the canopy holds still on the ground and the get-out waits for the roll
+		if (m_fLandingHoldS > 0 && Pronto_LandingFall.CanRoll(occupant, velocityAtExit))
+		{
+			m_bPlfHolding = true;
+			if (m_Physics)
+			{
+				m_Physics.SetVelocity(vector.Zero);
+				m_Physics.SetAngularVelocity(vector.Zero);
+				m_Physics.ChangeSimulationState(SimulationState.COLLISION);
+			}
+			Rpc(RpcDo_LandingFall, velocityAtExit);
+			RpcDo_LandingFall(velocityAtExit);
+			GetGame().GetCallqueue().CallLater(ServerExit, m_fLandingHoldS * 1000, false, velocityAtExit);
+			return;
+		}
+		ServerExit(velocityAtExit);
+	}
+
+	//! Every machine: touchdown, the roll starts.
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)] void RpcDo_LandingFall(float velocityAtExit)
+	{
+		if (!m_Compartment)
+			return;
+		IEntity man = m_Compartment.GetOccupant();
+		if (!man)
+			return;
+		if (!m_Plf)
+			m_Plf = new Pronto_LandingFall();
+		m_Plf.Land(man, velocityAtExit);
+	}
+
+	//! Every machine, every frame: the prep on the way down, the roll on the ground; once he is out of the seat, back to normal.
+	protected void LandingFallFrame()
+	{
+		IEntity man;
+		if (m_Compartment)
+			man = m_Compartment.GetOccupant();
+		if (!man)
+		{
+			if (m_Plf)
+				m_Plf.Finish();
+			m_Plf = null;
+			return;
+		}
+		if (m_fLandingHoldS <= 0)
+			return;
+		if (!m_Plf)
+			m_Plf = new Pronto_LandingFall();
+		float descent;
+		Physics ph = GetPhysics();
+		if (ph)
+			descent = -ph.GetVelocity()[1];
+		m_Plf.Update(man, descent);
+	}
+
+	void ~Pronto_ParachuteDeployedEntity()
+	{
+		if (GetGame() && GetGame().GetCallqueue())
+			GetGame().GetCallqueue().Remove(ServerExit);
+		if (m_Plf)
+			m_Plf.Finish();
+	}
+
+	//! Server: Pronto's get-out (damage, teleport out, the canopy deleted once empty).
+	protected void ServerExit(float velocityAtExit)
 	{
 		if (!m_Compartment)
 			return;

@@ -52,6 +52,9 @@ AnimSetInstanceSource "{6602E6676FD12956}" {
   AnimSetInstanceSource_Line "Vehicle.Driver.LeanBack" {
    Resource "{6C7C48F4C77F99E1}Assets/Anims/txa/p_Parachute_leanBack.anm"
   }
+  AnimSetInstanceSource_Line "Vehicle.Driver.PLF" {
+   Resource "{6C7CB1480F51F14F}Assets/Anims/txa/p_Parachute_plf.anm"
+  }
   AnimSetInstanceSource_Line "VehicleActions.Veh/Play.Throttle" {
    Resource "{0329AA44A80A2F9D}Assets/Vehicles/Wheeled/UAZ469/anm/p_UAZ469_driver_throttle.anm"
   }

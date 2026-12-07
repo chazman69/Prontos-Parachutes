@@ -77,6 +77,7 @@ AnimSetTemplateSource {
     "KickL"
     "KickR"
     "LeanBack"
+    "PLF"
     "SpineBrakeHard"
     "SpineBrakeSoft"
     "SwitchIn"

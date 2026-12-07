@@ -3,6 +3,25 @@ AnimSrcGraphFile {
   AnimSrcGraphSheet Main {
    Nodes {
     AnimSrcNodeBlend MasterControl {
+     EditorPos -10.3 -78
+     BlendWeight "Collective"
+     Child0 "ChuteLeanBlend"
+     Child1 "ChutePlfGRP"
+    }
+    AnimSrcNodeGroupSelect ChutePlfGRP {
+     EditorPos -7.3 -78
+     Child "ChutePlfPose"
+     Group "Vehicle"
+     Column "Driver"
+    }
+    AnimSrcNodePose2 ChutePlfPose {
+     EditorPos -4.3 -78
+     Source "Vehicle.PLF"
+     ValueX "VehicleBrake"
+     ValueY "0"
+     Table "Y(0): X(0) = 0, X(0.0333) = 1, X(0.0667) = 2, X(0.1) = 3, X(0.1333) = 4, X(0.1667) = 5, X(0.2) = 6, X(0.2333) = 7, X(0.2667) = 8, X(0.3) = 9, X(0.3333) = 10, X(0.3667) = 11, X(0.4) = 12, X(0.4333) = 13, X(0.4667) = 14, X(0.5) = 15, X(0.5333) = 16, X(0.5667) = 17, X(0.6) = 18, X(0.6333) = 19, X(0.6667) = 20, X(0.7) = 21, X(0.7333) = 22, X(0.7667) = 23, X(0.8) = 24, X(0.8333) = 25, X(0.8667) = 26, X(0.9) = 27, X(0.9333) = 28, X(0.9667) = 29, X(1) = 30"
+    }
+    AnimSrcNodeBlend ChuteLeanBlend {
      EditorPos -7.3 -74
      BlendWeight "VehicleClutch"
      Child0 "ChuteKickRBlend"
