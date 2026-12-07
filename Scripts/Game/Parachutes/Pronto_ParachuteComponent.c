@@ -731,6 +731,9 @@ class Pronto_ParachuteComponent : ScriptComponent
 			return;
 		}
 
+		// FIREFORCE: pinned on the ground, the canopy stays until he releases it, and deletes itself then
+		if (chute.HeldOnGround())
+			return;
 		DeleteParachuteEntity(chute);
 	}
 

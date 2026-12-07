@@ -1,0 +1,34 @@
+MetaFileClass {
+ Name "{6C7F6968926C6FE4}Assets/Collapse/Pronto_T10Canopy.xob"
+ Configurations {
+  FBXResourceClass PC {
+   ExportSkinning 1
+   MaterialAssigns {
+    MaterialAssignClass "{6C7F070D40D051D9}" {
+     SourceMaterial "Parachute"
+     AssignedMaterial "{CCD0B7408A858B02}Assets/Data/Parachute.emat"
+    }
+    MaterialAssignClass "{6C7FE2BF3B1A24AF}" {
+     SourceMaterial "Cord"
+     AssignedMaterial "{1AE973A6C1BD90F5}Assets/Data/Cord.emat"
+    }
+    MaterialAssignClass "{6C7FD52BE0C673E8}" {
+     SourceMaterial "Parachute_Bag"
+     AssignedMaterial "{DD66085F895C865A}Assets/Data/Parachute_Bag.emat"
+    }
+   }
+   Common TXOCommonClass "{6C7F7F94A9B1FA92}" : "{0877E7C4BB2B2C9A}Configs/System/ResourceTypes/PC/MeshObjectCommon.conf" {
+   }
+  }
+  FBXResourceClass XBOX_ONE : PC {
+  }
+  FBXResourceClass XBOX_SERIES : PC {
+  }
+  FBXResourceClass PS4 : PC {
+  }
+  FBXResourceClass PS5 : PC {
+  }
+  FBXResourceClass HEADLESS : PC {
+  }
+ }
+}

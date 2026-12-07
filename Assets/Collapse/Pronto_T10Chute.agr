@@ -1,0 +1,33 @@
+AnimSrcGraph {
+ AnimSetTemplate "{6C7FF2C484A6D456}Assets/Collapse/Pronto_T10Chute.ast"
+ ControlTemplate AnimSrcGCT "{6C0C000000000002}" {
+  Variables {
+   AnimSrcGCTVarInt ChuteState {
+    DefaultValue 3
+    MinValue 0
+    MaxValue 4
+   }
+   AnimSrcGCTVarFloat TwistTurns {
+    DefaultValue 0
+    MinValue 0
+    MaxValue 6
+   }
+   AnimSrcGCTVarFloat TwistOn {
+    DefaultValue 0
+    MinValue 0
+    MaxValue 1
+   }
+  }
+  Commands {
+  }
+  GlobalTags {
+   "CPCHUTE"
+  }
+ }
+ Debug AnimSrcGD "{6C0C000000000003}" {
+ }
+ GraphFilesResourceNames {
+  "{6C7FA095B17E2851}Assets/Collapse/Pronto_T10Chute.agf"
+ }
+ DefaultRunNode "MasterControl"
+}

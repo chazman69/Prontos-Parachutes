@@ -1032,6 +1032,8 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 		if (!occupant)
 			return;
 
+		SendDown(occupant);   // FIREFORCE: the canopy collapses and stays; he is pinned until he releases it
+
 		// FIREFORCE: he rolls first (Pronto_LandingFall); the canopy holds still on the ground and the get-out waits for the roll.
 		// Without the landing position (crouch not pressed) he lands stiff: the same fall, faster, and his legs break sooner.
 		bool taken = m_bPlfTaken || GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(occupant) == 0;
@@ -1122,6 +1124,7 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 			GetGame().GetCallqueue().Remove(ServerExit);
 		if (m_Plf)
 			m_Plf.Finish();
+		Unpin(false);
 	}
 
 	//! Server: Pronto's get-out (damage, teleport out, the canopy deleted once empty).
@@ -1254,5 +1257,250 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 		// prevent “sticky” input
 		m_fInputPitch = 0.0;
 		m_fInputRoll = 0.0;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// On the ground: pinned until he releases the canopy (FIREFORCE, Charles 2026-12-07: "Pinned until release"). From touchdown the
+	// flying canopy's mesh is hidden and Pronto_GroundCanopy shows the cloth collapsing, his risers going down with him. Once he is
+	// out of the seat and prone he cannot crawl or stand until he releases it (RELEASE_ACTION: vanilla jump, the key that opened
+	// it). This entity stays, out of sight, until then, so every machine hears the release (and the ground canopy stops following
+	// him). In wind of DRAG_WIND_MS or more the canopy drags him along the ground toward where it lies, at DRAG_MS.
+	// docs/parachute-twists.md (FIREFORCE) "Release canopy on the ground"; values docs/balance.md.
+	//------------------------------------------------------------------------------------------------
+	static const string RELEASE_ACTION = "CharacterJump";
+	static const float DRAG_WIND_MS = 7;    //!< wind at which the canopy drags him (invented, CANOPY_DRAG_WIND_MS)
+	static const float DRAG_MS = 0.6;       //!< how fast (invented, CANOPY_DRAG_MS)
+	static const float RELEASE_AI_S = 3;    //!< AI let go this long after they are out of the seat (invented)
+	static const float PIN_MAX_S = 300;     //!< server: released for him after this, so the entity cannot be left forever (invented)
+
+	protected ref Pronto_GroundCanopy m_Ground;   //!< every machine but a dedicated server, when Pronto's mesh was showing
+	protected IEntity m_PinMan;
+	protected bool m_bPinned;          //!< every machine: down and not yet released
+	protected bool m_bDownSent;        //!< server
+	protected bool m_bPinOut;          //!< owner: he is out of the seat, the pin holds him
+	protected bool m_bWasProne;
+	protected bool m_bReleaseKey;
+	protected bool m_bReleaseAsked;
+	protected bool m_bPinPlayer;
+	protected float m_fPinT;           //!< world s at touchdown
+	protected float m_fOutT;
+	protected float m_fPinLastT;
+	protected vector m_vDragDir;       //!< horizontal: where the cloth lies from him
+
+	//! Server: the canopy stays while he is pinned (Pronto_ParachuteComponent does not delete it then).
+	bool HeldOnGround()
+	{
+		return m_bPinned;
+	}
+
+	protected static float NowS()
+	{
+		return GetGame().GetWorld().GetWorldTime() * 0.001;
+	}
+
+	//! Server, once: touchdown, to every machine.
+	protected void SendDown(IEntity man)
+	{
+		if (m_bDownSent || !man)
+			return;
+		RplComponent rpl = RplComponent.Cast(man.FindComponent(RplComponent));
+		if (!rpl)
+			return;
+		m_bDownSent = true;
+		Rpc(RpcDo_Down, rpl.Id());
+		RpcDo_Down(rpl.Id());
+	}
+
+	//! Every machine: the canopy comes down and stays; he is pinned.
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)] void RpcDo_Down(RplId manId)
+	{
+		if (m_PinMan)
+			return;
+		RplComponent rc = RplComponent.Cast(Replication.FindItem(manId));
+		if (!rc || !rc.GetEntity())
+			return;
+		m_PinMan = rc.GetEntity();
+		m_bPinned = true;
+		m_fPinT = NowS();
+		m_fPinLastT = m_fPinT;
+		m_bPinPlayer = GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(m_PinMan) != 0;
+		vector m[4];
+		GetWorldTransform(m);
+		m_vDragDir = Vector(m[2][0], 0, m[2][2]);
+		if (m_vDragDir.LengthSq() < 0.0001)
+			m_vDragDir = Vector(0, 0, 1);
+		m_vDragDir.Normalize();
+		if (m_Physics)
+		{
+			m_Physics.SetVelocity(vector.Zero);
+			m_Physics.SetAngularVelocity(vector.Zero);
+			m_Physics.ChangeSimulationState(SimulationState.NONE);   // out of sight, and nothing for him to bump into
+		}
+		// a canopy FIREFORCE has already hidden (streamer, line twist) has no collapse yet
+		if (GetVObject())
+		{
+			m_Ground = Pronto_GroundCanopy.Lay(this, m_PinMan);
+			if (m_Ground)
+			{
+				m_vDragDir = m_Ground.Heading();
+				SetObject(null, "");
+			}
+		}
+		GetGame().GetCallqueue().CallLater(PinFrame, 0, true);
+	}
+
+	//! Every machine, every frame while pinned; the man's owner holds him down, drags him and listens for the release.
+	protected void PinFrame()
+	{
+		if (!m_bPinned)
+		{
+			GetGame().GetCallqueue().Remove(PinFrame);
+			return;
+		}
+		float now = NowS();
+		float dt = now - m_fPinLastT;
+		m_fPinLastT = now;
+		ChimeraCharacter ch = ChimeraCharacter.Cast(m_PinMan);
+		CharacterControllerComponent cc;
+		if (ch)
+			cc = ch.GetCharacterController();
+		if (!cc || cc.GetLifeState() == ECharacterLifeState.DEAD)
+		{
+			if (IsAuthority())
+				ServerRelease();
+			else if (!ch)
+				Unpin(false);
+			return;
+		}
+		if (IsAuthority() && now - m_fPinT > PIN_MAX_S)
+		{
+			ServerRelease();
+			return;
+		}
+		if (!Pronto_LandingFall.Owns(ch))
+			return;
+		CompartmentAccessComponent ca = ch.GetCompartmentAccessComponent();
+		if (ca && (ca.IsInCompartment() || ca.IsGettingOut()))
+			return;
+		if (!m_bPinOut)
+		{
+			m_bPinOut = true;
+			m_fOutT = now;
+			cc.SetDisableMovementControls(true);
+			if (m_bPinPlayer)
+			{
+				InputManager input = GetGame().GetInputManager();
+				if (input)
+				{
+					input.AddActionListener(RELEASE_ACTION, EActionTrigger.DOWN, OnReleaseKey);
+					m_bReleaseKey = true;
+				}
+				SCR_HintManagerComponent.ShowCustomHint("Release the canopy: <action name=\"" + RELEASE_ACTION + "\"/>. Until you do, you stay where you lie, and in a strong wind it drags you.", "Landing", 15);
+			}
+		}
+		if (cc.GetLifeState() != ECharacterLifeState.ALIVE)
+			return;   // knocked out: he lies there
+		if (cc.GetStance() == ECharacterStance.PRONE)
+			m_bWasProne = true;
+		else if (m_bWasProne)
+			cc.ForceStance(ECharacterStance.PRONE);
+		if (!m_bPinPlayer && now - m_fOutT > RELEASE_AI_S)
+		{
+			AskRelease();
+			return;
+		}
+		Drag(ch, dt);
+	}
+
+	//! Owner: in a strong wind the canopy pulls him along the ground toward it.
+	protected void Drag(ChimeraCharacter ch, float dt)
+	{
+		if (!m_weatherManager || !m_bWasProne || dt <= 0 || dt > 0.5)
+			return;
+		if (m_weatherManager.GetWindSpeed() < DRAG_WIND_MS)
+			return;
+		vector m[4];
+		ch.GetWorldTransform(m);
+		vector p = m[3] + m_vDragDir * (DRAG_MS * dt);
+		p[1] = GetGame().GetWorld().GetSurfaceY(p[0], p[2]);
+		m[3] = p;
+		ch.Teleport(m);
+	}
+
+	protected void OnReleaseKey(float value = 0, EActionTrigger reason = 0)
+	{
+		AskRelease();
+	}
+
+	//! Owner: let go.
+	protected void AskRelease()
+	{
+		if (m_bReleaseAsked)
+			return;
+		m_bReleaseAsked = true;
+		if (IsAuthority())
+			RpcAsk_Release();
+		else
+			Rpc(RpcAsk_Release);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)] void RpcAsk_Release()
+	{
+		ServerRelease();
+	}
+
+	//! Server: released (by him, his death, or PIN_MAX_S): every machine is told, then this entity goes.
+	protected void ServerRelease()
+	{
+		if (!m_bPinned)
+			return;
+		Rpc(RpcDo_Released);
+		RpcDo_Released();
+		GetGame().GetCallqueue().CallLater(DeleteReleased, 1000, false, 0);
+	}
+
+	protected void DeleteReleased(int tries)
+	{
+		if (m_Compartment && m_Compartment.GetOccupant() && tries < 60)
+		{
+			GetGame().GetCallqueue().CallLater(DeleteReleased, 50, false, tries + 1);
+			return;
+		}
+		if (m_Compartment && m_Compartment.GetOccupant())
+			return;   // never delete him with it
+		SCR_EntityHelper.DeleteEntityAndChildren(this);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)] void RpcDo_Released()
+	{
+		Unpin(true);
+	}
+
+	//! Every machine: he is free; the ground canopy stays where it lies.
+	protected void Unpin(bool told)
+	{
+		if (!m_bPinned)
+			return;
+		m_bPinned = false;
+		GetGame().GetCallqueue().Remove(PinFrame);
+		if (m_Ground)
+			m_Ground.StopFollow();
+		if (m_bReleaseKey)
+		{
+			m_bReleaseKey = false;
+			InputManager input = GetGame().GetInputManager();
+			if (input)
+				input.RemoveActionListener(RELEASE_ACTION, EActionTrigger.DOWN, OnReleaseKey);
+		}
+		if (m_bPinOut)
+		{
+			m_bPinOut = false;
+			ChimeraCharacter ch = ChimeraCharacter.Cast(m_PinMan);
+			if (ch && ch.GetCharacterController())
+				ch.GetCharacterController().SetDisableMovementControls(false);
+			if (told && m_bPinPlayer)
+				SCR_HintManagerComponent.ShowCustomHint("Canopy released.", "Landing", 2);
+		}
+		Print(string.Format("[Parachute] canopy released %1 s after touchdown", (NowS() - m_fPinT).ToString(5, 1)));
 	}
 }

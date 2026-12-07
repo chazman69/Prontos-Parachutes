@@ -1,0 +1,10 @@
+AnimSetInstanceSource {
+ Template "{6C7FF2C484A6D456}Assets/Collapse/Pronto_T10Chute.ast"
+ Lines {
+  AnimSetInstanceSource_Line "Chute.Default.Collapse" {
+   Resource "{6C7FEE9F10A540FA}Assets/Collapse/Pronto_T10Collapse.anm"
+  }
+ }
+ RBF AnimSetInstanceSourceRBFArray "{6C7F243E133C02C6}" {
+ }
+}

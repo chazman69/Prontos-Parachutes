@@ -274,7 +274,7 @@ class Pronto_LandingFall : Managed
 		}
 	}
 
-	protected static bool Owns(ChimeraCharacter ch)
+	static bool Owns(ChimeraCharacter ch)
 	{
 		RplComponent rpl = RplComponent.Cast(ch.FindComponent(RplComponent));
 		return !rpl || rpl.IsOwner();

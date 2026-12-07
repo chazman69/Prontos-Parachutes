@@ -1,0 +1,13 @@
+GenericEntity {
+ ID "6C7FB986E12B8F46"
+ components {
+  MeshObject "{6C7FE4AC77817DAA}" {
+   Object "{6C7F6968926C6FE4}Assets/Collapse/Pronto_T10Canopy.xob"
+  }
+  AnimationControllerComponent "{6C7F87FA9EA8DAE5}" {
+   AnimGraph "{6C7FDB466C681615}Assets/Collapse/Pronto_T10Chute.agr"
+   AnimInstance "{6C7F454A15F12C78}Assets/Collapse/Pronto_T10Canopy.asi"
+   StartNode "MasterControl"
+  }
+ }
+}

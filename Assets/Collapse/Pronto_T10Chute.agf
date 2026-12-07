@@ -1,0 +1,26 @@
+AnimSrcGraphFile {
+ Sheets {
+  AnimSrcGraphSheet Main {
+   Nodes {
+    AnimSrcNodeSource CollapseSrc {
+     EditorPos 0 10
+     Source "Chute.Collapse"
+    }
+    AnimSrcNodeStateMachine MasterControl {
+     EditorPos 5 22
+     states {
+      AnimSrcNodeState CollapseState {
+       EditorPos 15 24
+       Child "CollapseSrc"
+       StartCondition "ChuteState == 3"
+       TimeStorage "Real Time"
+       IsExit 0
+      }
+     }
+     transitions {
+     }
+    }
+   }
+  }
+ }
+}
