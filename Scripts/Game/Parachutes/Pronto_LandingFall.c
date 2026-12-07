@@ -15,12 +15,15 @@
 //! the weapon in his hands, and with his hands up on the risers it floated in front of him; drawn at the get-out, it flung his
 //! arm up. Sling() puts it away on the machine that owns him, every frame he is seated and until he is lying prone.
 //------------------------------------------------------------------------------------------------
-class Pronto_LandingFall
+class Pronto_LandingFall : Managed
 {
 	static const float PREP_FROM_M = 30;      //!< prep starts this high (invented, FIREFORCE docs/balance.md PLF_PREP_FROM_M)
 	static const float PREP_RAMP_M = 5;       //!< and is fully in this much lower (invented)
 	static const float TOUCH_M = 0.3;         //!< feet this close to the ground counts as touchdown when no landing was signalled (invented)
-	static const float ROLL_S = 1.3;          //!< the roll (invented, PLF_ROLL_S)
+	static const float ROLL_S = 2.0;          //!< the roll and on to prone (invented, PLF_ROLL_S): the clip's last third turns him face down
+	static const float STIFF_S = 0.9;         //!< no PLF taken: the same clip, faster, no prep: he falls over (invented, PLF_STIFF_S)
+	static const float STIFF_BLEND_S = 0.15;  //!< and the pose comes in this fast at touchdown (invented)
+	static const string PLF_ACTION = "CharacterStandCrouchToggle";   //!< vanilla crouch (X / pad B): takes the landing position
 	static const float MAX_DESCENT_MS = 18;   //!< no roll at this landing speed or faster (FIREFORCE JUMP_DEATH_MS)
 	static const float PRONE_AT = 0.7;        //!< roll progress at which he is set prone, still seated (invented)
 	static const int CLEAR_AFTER_MS = 1000;   //!< the weights go to 0 this long after he leaves the seat (invented: past the graph's fade)
@@ -34,6 +37,82 @@ class Pronto_LandingFall
 	protected float m_fStart = -1;   //!< world time (s) of touchdown
 	protected bool m_bSkip;
 	protected bool m_bProneAsked;
+	protected bool m_bTaken;         //!< the landing position was taken (the jumper pressed crouch; AI always)
+	protected bool m_bStiff;         //!< touched down without it
+	protected bool m_bHinted;
+	protected bool m_bListening;
+	protected Pronto_ParachuteDeployedEntity m_Canopy;   //!< tells the server when he takes it (null in a test)
+
+	void Pronto_LandingFall(Pronto_ParachuteDeployedEntity canopy = null)
+	{
+		m_Canopy = canopy;
+	}
+
+	void ~Pronto_LandingFall()
+	{
+		StopListening();
+	}
+
+	//! Every machine: the landing position is taken (from the server's broadcast, or here on the owner).
+	void SetTaken()
+	{
+		m_bTaken = true;
+	}
+
+	bool Taken()
+	{
+		return m_bTaken;
+	}
+
+	//! A player's own machine: true; AI (no player controls him): false, and he always takes it.
+	protected static bool IsPlayer(IEntity man)
+	{
+		return GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(man) != 0;
+	}
+
+	protected void OnPlfKey(float value = 0, EActionTrigger reason = 0)
+	{
+		if (m_bTaken || m_fStart >= 0)
+			return;
+		m_bTaken = true;
+		StopListening();
+		SCR_HintManagerComponent.ShowCustomHint("Feet and knees together.", "Landing", 2);
+		if (m_Canopy)
+			m_Canopy.AskPlfTaken();
+	}
+
+	protected void StopListening()
+	{
+		if (!m_bListening)
+			return;
+		m_bListening = false;
+		InputManager input = GetGame().GetInputManager();
+		if (input)
+			input.RemoveActionListener(PLF_ACTION, EActionTrigger.DOWN, OnPlfKey);
+	}
+
+	//! Owner, from PREP_FROM_M: the hint, and the key; AI takes it at once.
+	protected void AskForIt(IEntity man)
+	{
+		if (m_bTaken || m_bHinted)
+			return;
+		ChimeraCharacter ch = ChimeraCharacter.Cast(man);
+		if (!ch || !Owns(ch))
+			return;
+		m_bHinted = true;
+		if (!IsPlayer(man))
+		{
+			m_bTaken = true;   // AI jumpers always take it (the server decides the same)
+			return;
+		}
+		InputManager input = GetGame().GetInputManager();
+		if (input)
+		{
+			input.AddActionListener(PLF_ACTION, EActionTrigger.DOWN, OnPlfKey);
+			m_bListening = true;
+		}
+		SCR_HintManagerComponent.ShowCustomHint("Take the landing position: <action name=\"" + PLF_ACTION + "\"/> before you touch down. Land without it and you land stiff.", "Landing", 8);
+	}
 
 	//------------------------------------------------------------------------------------------------
 	//! Can he roll? Alive, awake, and not landing fast enough to die.
@@ -69,6 +148,8 @@ class Pronto_LandingFall
 			Set(man, 0, 0);
 			return;
 		}
+		StopListening();
+		m_bStiff = !m_bTaken;
 		m_fStart = Now();
 	}
 
@@ -92,8 +173,12 @@ class Pronto_LandingFall
 			return;
 		if (m_fStart >= 0)
 		{
-			float k = Math.Clamp((Now() - m_fStart) / ROLL_S, 0, 1);
-			Set(man, 1, k);
+			float el = Now() - m_fStart;
+			if (m_bStiff)
+				Set(man, Math.Clamp(el / STIFF_BLEND_S, 0, 1), Math.Clamp(el / STIFF_S, 0, 1));
+			else
+				Set(man, 1, Math.Clamp(el / ROLL_S, 0, 1));
+			float k = Math.Clamp(el / HoldS(m_bTaken), 0, 1);
 			// still seated, near the end of the roll: prone already, so when the parachute graph lets go the character's own pose is
 			// lying too (standing, the blend out flung his legs up: Workbench 2026-12-07)
 			if (k >= PRONE_AT && !m_bProneAsked)
@@ -103,7 +188,22 @@ class Pronto_LandingFall
 			}
 			return;
 		}
+		if (h <= PREP_FROM_M)
+			AskForIt(man);
+		if (!m_bTaken)
+		{
+			Set(man, 0, 0);
+			return;
+		}
 		Set(man, Math.Clamp((PREP_FROM_M - h) / PREP_RAMP_M, 0, 1), 0);
+	}
+
+	//! How long the canopy holds the get-out: the roll, or the stiff fall.
+	static float HoldS(bool taken)
+	{
+		if (taken)
+			return ROLL_S;
+		return STIFF_S;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -111,6 +211,7 @@ class Pronto_LandingFall
 	//! parachute graph has faded out; if not, the weights off now.
 	void Finish()
 	{
+		StopListening();
 		IEntity man = m_Man;
 		if (!man)
 			return;

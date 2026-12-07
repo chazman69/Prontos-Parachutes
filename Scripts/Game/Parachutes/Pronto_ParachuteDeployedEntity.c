@@ -139,6 +139,8 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 
 	protected ref Pronto_LandingFall m_Plf;   //!< every machine: the landing fall of whoever is seated
 	protected bool m_bPlfHolding;             //!< server: the get-out is waiting for the roll
+	protected bool m_bPlfTaken;               //!< server: the jumper took the landing position (FIREFORCE, Charles 2026-12-07)
+	protected bool m_bPlfStiff;               //!< server: he touched down without it
 
 	// Input listener guard
 	protected bool m_bControlsEnabled;
@@ -1030,7 +1032,10 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 		if (!occupant)
 			return;
 
-		// FIREFORCE: he rolls first (Pronto_LandingFall); the canopy holds still on the ground and the get-out waits for the roll
+		// FIREFORCE: he rolls first (Pronto_LandingFall); the canopy holds still on the ground and the get-out waits for the roll.
+		// Without the landing position (crouch not pressed) he lands stiff: the same fall, faster, and his legs break sooner.
+		bool taken = m_bPlfTaken || GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(occupant) == 0;
+		m_bPlfStiff = !taken;
 		if (m_fLandingHoldS > 0 && Pronto_LandingFall.CanRoll(occupant, velocityAtExit))
 		{
 			m_bPlfHolding = true;
@@ -1040,16 +1045,39 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 				m_Physics.SetAngularVelocity(vector.Zero);
 				m_Physics.ChangeSimulationState(SimulationState.COLLISION);
 			}
-			Rpc(RpcDo_LandingFall, velocityAtExit);
-			RpcDo_LandingFall(velocityAtExit);
-			GetGame().GetCallqueue().CallLater(ServerExit, m_fLandingHoldS * 1000, false, velocityAtExit);
+			Rpc(RpcDo_LandingFall, velocityAtExit, taken);
+			RpcDo_LandingFall(velocityAtExit, taken);
+			GetGame().GetCallqueue().CallLater(ServerExit, Pronto_LandingFall.HoldS(taken) * 1000, false, velocityAtExit);
 			return;
 		}
 		ServerExit(velocityAtExit);
 	}
 
 	//! Every machine: touchdown, the roll starts.
-	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)] void RpcDo_LandingFall(float velocityAtExit)
+	//! Owner: he took the landing position (Pronto_LandingFall, on the crouch key).
+	void AskPlfTaken()
+	{
+		Rpc(RpcAsk_PlfTaken);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)] void RpcAsk_PlfTaken()
+	{
+		if (m_bPlfTaken || m_bHasLanded || m_bPlfHolding)
+			return;
+		m_bPlfTaken = true;
+		Rpc(RpcDo_PlfTaken);
+		RpcDo_PlfTaken();
+	}
+
+	//! Every machine: show his prep.
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)] void RpcDo_PlfTaken()
+	{
+		if (!m_Plf)
+			m_Plf = new Pronto_LandingFall(this);
+		m_Plf.SetTaken();
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)] void RpcDo_LandingFall(float velocityAtExit, bool taken)
 	{
 		if (!m_Compartment)
 			return;
@@ -1057,7 +1085,9 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 		if (!man)
 			return;
 		if (!m_Plf)
-			m_Plf = new Pronto_LandingFall();
+			m_Plf = new Pronto_LandingFall(this);
+		if (taken)
+			m_Plf.SetTaken();
 		m_Plf.Land(man, velocityAtExit);
 	}
 
@@ -1078,7 +1108,7 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 		if (m_fLandingHoldS <= 0)
 			return;
 		if (!m_Plf)
-			m_Plf = new Pronto_LandingFall();
+			m_Plf = new Pronto_LandingFall(this);
 		float descent;
 		Physics ph = GetPhysics();
 		if (ph)
@@ -1120,7 +1150,7 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 			return;
 
 		// Let Pronto_ParachuteComponent validate chuteId + apply damage + cleanup
-		parachuteComp.Rpc_ServerExitParachute(GetRplId(), velocityAtExit);
+		parachuteComp.Rpc_ServerExitParachute(GetRplId(), velocityAtExit, m_bPlfStiff);
 	}
 
 	protected void OnCompartmentLeft(IEntity targetEntity, BaseCompartmentManagerComponent manager, int mgrID, int slotID, bool move)

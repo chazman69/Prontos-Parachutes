@@ -29,6 +29,7 @@ class Pronto_ParachuteComponent : ScriptComponent
 
 	[Attribute("12.0", UIWidgets.Slider, "Hard Landing Velocity", "0 50 1", category : "Landing")]
 	protected float m_fHardLandingVelocity;
+	static const float STIFF_LEGBREAK_MS = 8;   //!< FIREFORCE docs/balance.md PLF_STIFF_LEGBREAK_MS
 
 	[Attribute("20.0", UIWidgets.Slider, "Death Landing Velocity", "0 100 1", category : "Landing")]
 	protected float m_fDeathLandingVelocity;
@@ -648,7 +649,7 @@ class Pronto_ParachuteComponent : ScriptComponent
 	// Exit / landing (server)
 	// --------------------------
 	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
-	void Rpc_ServerExitParachute(RplId chuteId, float velocityAtExit)
+	void Rpc_ServerExitParachute(RplId chuteId, float velocityAtExit, bool stiff)
 	{
 		if (!IsAuthority())
 			return;
@@ -660,7 +661,11 @@ class Pronto_ParachuteComponent : ScriptComponent
 			return;
 
 		// Damage logic only on server
-		if (velocityAtExit >= m_fHardLandingVelocity && velocityAtExit < m_fDeathLandingVelocity)
+		// FIREFORCE (Charles 2026-12-07): landing stiff, without the landing position, the legs break from STIFF_LEGBREAK_MS
+		float legs = m_fHardLandingVelocity;
+		if (stiff)
+			legs = Math.Min(legs, STIFF_LEGBREAK_MS);
+		if (velocityAtExit >= legs && velocityAtExit < m_fDeathLandingVelocity)
 			BreakLegs_Server();
 		else if (velocityAtExit >= m_fDeathLandingVelocity)
 			KillPlayer_Server();
