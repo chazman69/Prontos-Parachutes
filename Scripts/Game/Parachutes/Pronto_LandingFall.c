@@ -5,8 +5,9 @@
 //! risers): the graph's PLF pose blends in by Collective over PREP_RAMP_M. At touchdown the roll plays over ROLL_S (balls of
 //! the feet, calf, thigh, hip, back, onto his right side): VehicleBrake runs 0..1 and picks the PLF clip's frames (Parachute.agf,
 //! ChutePlfPose). The deployed canopy holds the get-out for ROLL_S meanwhile (Pronto_ParachuteDeployedEntity.m_fLandingHoldS).
-//! Once he is out of the seat the weights go back to 0 and, on the machine that owns him, he goes prone, so he ends down and gets up
-//! from there. No roll at MAX_DESCENT_MS or faster (that landing kills), or if he is dead or unconscious: Pronto's get-out as before.
+//! Once he is out of the seat he is put straight into prone on the machine that owns him (ForceStance: no stand-to-prone), and
+//! the weights stay up until the parachute graph has faded out (CLEAR_AFTER_MS): dropped at once, the fade showed the hang mixed
+//! with the lying pose, legs flung up (Workbench 2026-12-07). He ends down and gets up from there. No roll at MAX_DESCENT_MS or faster (that landing kills), or if he is dead or unconscious: Pronto's get-out as before.
 //! Variables: an injected graph can only read ones vanilla player_main.agr has, so the PLF uses two only other vehicles set:
 //! Collective (helicopters) and VehicleBrake (cars). Parachute.agr declares Collective, as it does CrankX/CrankY for the kicks.
 //! The clip is made by FIREFORCE's tools/chute-probe/twist/plfgen.py from Pronto's hang clip.
@@ -18,6 +19,8 @@ class Pronto_LandingFall
 	static const float TOUCH_M = 0.3;         //!< feet this close to the ground counts as touchdown when no landing was signalled (invented)
 	static const float ROLL_S = 1.3;          //!< the roll (invented, PLF_ROLL_S)
 	static const float MAX_DESCENT_MS = 18;   //!< no roll at this landing speed or faster (FIREFORCE JUMP_DEATH_MS)
+	static const float PRONE_AT = 0.7;        //!< roll progress at which he is set prone, still seated (invented)
+	static const int CLEAR_AFTER_MS = 1000;   //!< the weights go to 0 this long after he leaves the seat (invented: past the graph's fade)
 	static const string WEIGHT_VAR = "Collective";
 	static const string PROGRESS_VAR = "VehicleBrake";
 
@@ -27,6 +30,7 @@ class Pronto_LandingFall
 	protected TAnimGraphVariable m_iProgress = -1;
 	protected float m_fStart = -1;   //!< world time (s) of touchdown
 	protected bool m_bSkip;
+	protected bool m_bProneAsked;
 
 	//------------------------------------------------------------------------------------------------
 	//! Can he roll? Alive, awake, and not landing fast enough to die.
@@ -85,41 +89,102 @@ class Pronto_LandingFall
 			return;
 		if (m_fStart >= 0)
 		{
-			Set(man, 1, Math.Clamp((Now() - m_fStart) / ROLL_S, 0, 1));
+			float k = Math.Clamp((Now() - m_fStart) / ROLL_S, 0, 1);
+			Set(man, 1, k);
+			// still seated, near the end of the roll: prone already, so when the parachute graph lets go the character's own pose is
+			// lying too (standing, the blend out flung his legs up: Workbench 2026-12-07)
+			if (k >= PRONE_AT && !m_bProneAsked)
+			{
+				m_bProneAsked = true;
+				Prone(man);
+			}
 			return;
 		}
 		Set(man, Math.Clamp((PREP_FROM_M - h) / PREP_RAMP_M, 0, 1), 0);
 	}
 
 	//------------------------------------------------------------------------------------------------
-	//! He is out of the seat (or the canopy is gone): weights off, and down to prone where he is owned, if he rolled.
+	//! He is out of the seat (or the canopy is gone): if he rolled, straight to prone where he is owned, and the weights off once the
+	//! parachute graph has faded out; if not, the weights off now.
 	void Finish()
 	{
 		IEntity man = m_Man;
 		if (!man)
 			return;
-		Set(man, 0, 0);
 		if (m_fStart >= 0 && !m_bSkip)
-			GetGame().GetCallqueue().CallLater(LieDown, 0, false, man);
+		{
+			LieDown(man, 0);
+			GetGame().GetCallqueue().CallLater(Clear, CLEAR_AFTER_MS, false, man);
+		}
+		else
+		{
+			Set(man, 0, 0);
+		}
 		m_Man = null;
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected static void LieDown(IEntity man)
+	protected static void Clear(IEntity man)
 	{
 		ChimeraCharacter ch = ChimeraCharacter.Cast(man);
 		if (!ch)
 			return;
+		CompartmentAccessComponent ca = ch.GetCompartmentAccessComponent();
+		if (ca && ca.IsInCompartment())
+			return;   // in a vehicle already: it sets these itself
+		CharacterAnimationComponent ac = ch.GetAnimationComponent();
+		if (!ac)
+			return;
+		TAnimGraphVariable w = ac.BindVariableFloat(WEIGHT_VAR);
+		TAnimGraphVariable p = ac.BindVariableFloat(PROGRESS_VAR);
+		if (w != -1)
+			ac.SetVariableFloat(w, 0);
+		if (p != -1)
+			ac.SetVariableFloat(p, 0);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	//! Out of the seat: prone, on the machine that owns him. The get-out takes a few frames, so it waits for it (every LIE_POLL_MS, up
+	//! to LIE_TRIES), then forces prone; if that has not taken, the stance change.
+	static const int LIE_POLL_MS = 50;
+	static const int LIE_TRIES = 60;
+	protected static void LieDown(IEntity man, int tries)
+	{
+		ChimeraCharacter ch = ChimeraCharacter.Cast(man);
+		if (!ch || !Owns(ch))
+			return;
+		CompartmentAccessComponent ca = ch.GetCompartmentAccessComponent();
+		if (ca && (ca.IsInCompartment() || ca.IsGettingOut()) && tries < LIE_TRIES)
+		{
+			GetGame().GetCallqueue().CallLater(LieDown, LIE_POLL_MS, false, man, tries + 1);
+			return;
+		}
+		Prone(ch);
+		CharacterControllerComponent cc = ch.GetCharacterController();
+		if (cc && cc.GetStance() != ECharacterStance.PRONE && tries < LIE_TRIES)
+		{
+			cc.SetStanceChange(ECharacterStanceChange.STANCECHANGE_TOPRONE);
+			GetGame().GetCallqueue().CallLater(LieDown, LIE_POLL_MS, false, man, tries + 1);
+		}
+	}
+
+	protected static bool Owns(ChimeraCharacter ch)
+	{
 		RplComponent rpl = RplComponent.Cast(ch.FindComponent(RplComponent));
-		if (rpl && !rpl.IsOwner())
+		return !rpl || rpl.IsOwner();
+	}
+
+	//! Forced prone, alive and owned only.
+	protected static void Prone(IEntity man)
+	{
+		ChimeraCharacter ch = ChimeraCharacter.Cast(man);
+		if (!ch || !Owns(ch))
 			return;
 		CharacterControllerComponent cc = ch.GetCharacterController();
 		if (!cc || cc.GetLifeState() != ECharacterLifeState.ALIVE)
 			return;
-		CompartmentAccessComponent ca = ch.GetCompartmentAccessComponent();
-		if (ca && ca.IsInCompartment())
-			return;
-		cc.SetStanceChange(ECharacterStanceChange.STANCECHANGE_TOPRONE);
+		if (cc.GetStance() != ECharacterStance.PRONE)
+			cc.ForceStance(ECharacterStance.PRONE);
 	}
 
 	//------------------------------------------------------------------------------------------------
