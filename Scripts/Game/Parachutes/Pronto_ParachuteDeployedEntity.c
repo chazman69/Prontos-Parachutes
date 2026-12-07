@@ -1074,6 +1074,7 @@ class Pronto_ParachuteDeployedEntity : GenericEntity
 			m_Plf = null;
 			return;
 		}
+		Pronto_LandingFall.Sling(man);   // rifle on his back under the canopy (FIREFORCE, Charles 2026-12-07)
 		if (m_fLandingHoldS <= 0)
 			return;
 		if (!m_Plf)

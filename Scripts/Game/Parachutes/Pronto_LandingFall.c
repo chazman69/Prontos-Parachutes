@@ -11,6 +11,9 @@
 //! Variables: an injected graph can only read ones vanilla player_main.agr has, so the PLF uses two only other vehicles set:
 //! Collective (helicopters) and VehicleBrake (cars). Parachute.agr declares Collective, as it does CrankX/CrankY for the kicks.
 //! The clip is made by FIREFORCE's tools/chute-probe/twist/plfgen.py from Pronto's hang clip.
+//! His rifle stays slung on his back from the door to the ground (Charles 2026-12-07): seated under the canopy the game keeps
+//! the weapon in his hands, and with his hands up on the risers it floated in front of him; drawn at the get-out, it flung his
+//! arm up. Sling() puts it away on the machine that owns him, every frame he is seated and until he is lying prone.
 //------------------------------------------------------------------------------------------------
 class Pronto_LandingFall
 {
@@ -132,6 +135,7 @@ class Pronto_LandingFall
 		CompartmentAccessComponent ca = ch.GetCompartmentAccessComponent();
 		if (ca && ca.IsInCompartment())
 			return;   // in a vehicle already: it sets these itself
+		Sling(ch);
 		CharacterAnimationComponent ac = ch.GetAnimationComponent();
 		if (!ac)
 			return;
@@ -153,6 +157,7 @@ class Pronto_LandingFall
 		ChimeraCharacter ch = ChimeraCharacter.Cast(man);
 		if (!ch || !Owns(ch))
 			return;
+		Sling(ch);
 		CompartmentAccessComponent ca = ch.GetCompartmentAccessComponent();
 		if (ca && (ca.IsInCompartment() || ca.IsGettingOut()) && tries < LIE_TRIES)
 		{
@@ -172,6 +177,20 @@ class Pronto_LandingFall
 	{
 		RplComponent rpl = RplComponent.Cast(ch.FindComponent(RplComponent));
 		return !rpl || rpl.IsOwner();
+	}
+
+	//! Rifle (or whatever is in his hands) put away, on the machine that owns him, alive only.
+	static void Sling(IEntity man)
+	{
+		ChimeraCharacter ch = ChimeraCharacter.Cast(man);
+		if (!ch || !Owns(ch))
+			return;
+		CharacterControllerComponent cc = ch.GetCharacterController();
+		if (!cc || cc.GetLifeState() != ECharacterLifeState.ALIVE)
+			return;
+		BaseWeaponManagerComponent wm = cc.GetWeaponManagerComponent();
+		if (wm && wm.GetCurrentWeapon())
+			cc.SelectWeapon(null);
 	}
 
 	//! Forced prone, alive and owned only.
